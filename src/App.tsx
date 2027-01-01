@@ -7,9 +7,10 @@ import { HeroineDrawer } from './components/HeroineDrawer';
 import { RomanceModal } from './components/RomanceModal';
 import { SpellForgeModal } from './components/SpellForgeModal';
 import { VirtualControls } from './components/VirtualControls';
+import { WorldCodexModal } from './components/WorldCodexModal';
 import { auth, signInWithGooglePopup } from './firebase';
 import { audioEngine } from './game/audioEngine';
-import { StarlightGameEngine } from './game/engine';
+import { StarlightGameEngine3D } from './game3d/engine3d';
 import { HEROINE_MAP, STAGE_META } from './game/heroines';
 import {
   DateMinigameType,
@@ -27,11 +28,24 @@ import {
   subscribePublicVowChronicles,
 } from './services/cloudSave';
 
-type ActiveOverlay = 'none' | 'heroines' | 'spells' | 'cloud';
+type ActiveOverlay = 'none' | 'heroines' | 'spells' | 'cloud' | 'codex';
+
+const CARDINAL_DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+function formatHeading(rawDeg?: number): { cardinal: string; deg: number } {
+  const deg = ((Math.round(rawDeg ?? 0) % 360) + 360) % 360;
+  const cardinal = CARDINAL_DIRS[Math.round(deg / 45) % 8];
+  return { cardinal, deg };
+}
+
+function formatDistanceMeters(meters: number): string {
+  if (meters < 1000) return `${Math.round(meters)}m`;
+  return `${(meters / 1000).toFixed(1)}km`;
+}
 
 export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<StarlightGameEngine | null>(null);
+  const engineRef = useRef<StarlightGameEngine3D | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [overlay, setOverlay] = useState<ActiveOverlay>('none');
@@ -77,7 +91,7 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    const engine = new StarlightGameEngine({
+    const engine = new StarlightGameEngine3D({
       onHudUpdate: (snap) => setHud(snap),
       onOpenChapter: (heroineId, chapter) => {
         setOverlay('none');
@@ -240,6 +254,10 @@ export const App: React.FC = () => {
   const activeHeroineDef = hud ? HEROINE_MAP[hud.activeHeroineId] : null;
   const activeHeroineState = hud ? hud.heroines[hud.activeHeroineId] : null;
   const biomeMeta = hud ? BIOME_META[hud.player.biome] : null;
+  const heading = hud ? formatHeading(hud.player.headingDeg) : null;
+  const posX = hud ? Math.round(hud.player.x) : 0;
+  const posZ = hud ? Math.round(hud.player.z ?? hud.player.y) : 0;
+  const elev = hud ? Math.round(hud.player.elevation ?? 0) : 0;
 
   return (
     <div
@@ -279,7 +297,13 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          <div className="top-right-tools">
+          <div
+            className="top-right-tools"
+            onPointerDown={(e) => {
+              audioEngine.unlock();
+              e.stopPropagation();
+            }}
+          >
             <button
               type="button"
               className="hud-icon-btn romance-btn"
@@ -306,6 +330,17 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
+              className={`hud-icon-btn ${overlay === 'codex' ? 'active' : ''}`}
+              onClick={() => {
+                setMenuOpen(false);
+                setOverlay(overlay === 'codex' ? 'none' : 'codex');
+              }}
+              aria-label="星海编年史世界观图鉴"
+            >
+              📜
+            </button>
+            <button
+              type="button"
               className={`hud-icon-btn ${hud.buildMode ? 'active' : ''}`}
               onClick={() => {
                 setMenuOpen(false);
@@ -326,7 +361,50 @@ export const App: React.FC = () => {
           </div>
 
           {menuOpen && (
-            <div className="menu-popover" onClick={(e) => e.stopPropagation()}>
+            <div
+              className="menu-popover"
+              onPointerDown={(e) => {
+                audioEngine.unlock();
+                e.stopPropagation();
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="popover-item accent"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setOverlay('codex');
+                }}
+              >
+                📜 《星海编年史》宏大世界观图鉴
+              </button>
+              <div className="popover-divider" />
+              {hud.landmarks && hud.landmarks.length > 0 && (
+                <>
+                  <div className="popover-section-label">🗺️ 瞬移四大秘境 (100 km²)</div>
+                  <div className="landmark-grid">
+                    {hud.landmarks.map((lm) => (
+                      <button
+                        key={lm.id}
+                        type="button"
+                        className={`landmark-btn ${hud.player.biome === lm.id ? 'current' : ''}`}
+                        onClick={() => {
+                          engineRef.current?.teleportToLandmark(lm.id);
+                          setMenuOpen(false);
+                        }}
+                      >
+                        <span className="landmark-name">{lm.name}</span>
+                        <span className="landmark-meta">
+                          <span className="landmark-sub">{lm.subtitle}</span>
+                          <span className="landmark-dist">{formatDistanceMeters(lm.distMeters)}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="popover-divider" />
+                </>
+              )}
               <button type="button" className="popover-item" onClick={toggleFullscreen}>
                 {isFullscreen ? '🗗 退出全屏' : '⛶ 全屏沉浸游玩'}
               </button>
@@ -373,6 +451,20 @@ export const App: React.FC = () => {
             </div>
           )}
         </header>
+      )}
+
+      {/* Top-Center First-Person Compass & World Coordinates Pill */}
+      {hud && heading && (
+        <div className="compass-pill" aria-label="罗盘与坐标">
+          <span className="compass-dir">
+            {heading.cardinal} {heading.deg}°
+          </span>
+          <span className="compass-sep">|</span>
+          <span className="compass-coords">
+            X {posX} / Z {posZ} · 海拔 {elev}m
+          </span>
+          <span className="compass-scale-badge">100 km²</span>
+        </div>
       )}
 
       {/* Compact Resource Ribbon shown cleanly only during Build Mode */}
@@ -423,11 +515,13 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Mobile Touch Floating Joystick + Arc Action Keys */}
+      {/* Mobile Touch Floating Joystick + First-Person Look Pad + Arc Action Keys */}
       {hud && overlay === 'none' && !activeChapter && !activeDate && !activeTrace && (
         <VirtualControls
           hud={hud}
           onMove={(x, y) => engineRef.current?.setMoveInput(x, y)}
+          onLook={(dx, dy) => engineRef.current?.rotateLook(dx, dy)}
+          onJump={() => engineRef.current?.triggerJump()}
           onCastStart={() => engineRef.current?.setCastingHeld(true)}
           onCastEnd={() => engineRef.current?.setCastingHeld(false)}
           onDash={() => engineRef.current?.triggerDash()}
@@ -480,6 +574,17 @@ export const App: React.FC = () => {
           onLoadCloud={handleLoadCloud}
           onPublishVow={handlePublishVow}
           onUpdatePlayerName={(name) => engineRef.current?.setPlayerName(name)}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {hud && overlay === 'codex' && (
+        <WorldCodexModal
+          hud={hud}
+          onTeleportLandmark={(id) => {
+            engineRef.current?.teleportToLandmark(id);
+            setOverlay('none');
+          }}
           onClose={() => setOverlay('none')}
         />
       )}

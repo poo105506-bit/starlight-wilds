@@ -397,8 +397,20 @@ export interface HudSnapshot {
     biome: BiomeId;
     x: number;
     y: number;
+    z?: number;
+    yaw?: number;
+    headingDeg?: number;
+    elevation?: number;
+    crosshairTarget?: string | null;
     activeTeaBuff: string | null;
   };
+  landmarks?: {
+    id: BiomeId;
+    name: string;
+    subtitle: string;
+    distMeters: number;
+    bearingDeg: number;
+  }[];
   timeOfDay: number;
   dayCount: number;
   isAurora: boolean;

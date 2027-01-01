@@ -5,6 +5,8 @@ import { HudSnapshot } from '../game/types';
 interface VirtualControlsProps {
   hud: HudSnapshot;
   onMove: (x: number, y: number) => void;
+  onLook: (dx: number, dy: number) => void;
+  onJump: () => void;
   onCastStart: () => void;
   onCastEnd: () => void;
   onDash: () => void;
@@ -16,6 +18,8 @@ interface VirtualControlsProps {
 export const VirtualControls: React.FC<VirtualControlsProps> = ({
   hud,
   onMove,
+  onLook,
+  onJump,
   onCastStart,
   onCastEnd,
   onDash,
@@ -30,15 +34,25 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
     knobX: number;
     knobY: number;
   }>({ active: false, originX: 0, originY: 0, knobX: 0, knobY: 0 });
+  const [hasRotated, setHasRotated] = useState(false);
+
   const pointerIdRef = useRef<number | null>(null);
   const originRef = useRef({ x: 0, y: 0 });
+
+  const lookPointerIdRef = useRef<number | null>(null);
+  const lastLookPosRef = useRef({ x: 0, y: 0 });
+  const lookTravelRef = useRef(0);
 
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     if (pointerIdRef.current !== null) return;
     pointerIdRef.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer cannot be captured
+    }
     originRef.current = { x: e.clientX, y: e.clientY };
     setJoyState({
       active: true,
@@ -72,13 +86,63 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
     if (pointerIdRef.current !== e.pointerId) return;
     e.preventDefault();
     pointerIdRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
     setJoyState((s) => ({ ...s, active: false, knobX: 0, knobY: 0 }));
     onMove(0, 0);
+  };
+
+  const handleLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    if (lookPointerIdRef.current !== null) return;
+    lookPointerIdRef.current = e.pointerId;
+    lastLookPosRef.current = { x: e.clientX, y: e.clientY };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleLookMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - lastLookPosRef.current.x;
+    const dy = e.clientY - lastLookPosRef.current.y;
+    lastLookPosRef.current = { x: e.clientX, y: e.clientY };
+    if (dx === 0 && dy === 0) return;
+    if (!hasRotated) {
+      lookTravelRef.current += Math.hypot(dx, dy);
+      if (lookTravelRef.current >= 12) {
+        setHasRotated(true);
+      }
+    }
+    onLook(dx, dy);
+  };
+
+  const handleLookUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    lookPointerIdRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
   };
 
   const currentSpell = hud.spells[hud.selectedSpellIndex];
   const spellMeta = ELEMENT_META[currentSpell.element];
   const ultReady = hud.player.bondCharge >= 100 || hud.sandboxMode;
+  const crosshairTarget = hud.player.crosshairTarget ?? null;
 
   const tapGuard = (fn: () => void) => (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -88,6 +152,26 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
 
   return (
     <>
+      {/* Full-Screen First-Person Touch/Drag Look Pad (behind joystick & action buttons) */}
+      <div
+        className="look-zone"
+        onPointerDown={handleLookDown}
+        onPointerMove={handleLookMove}
+        onPointerUp={handleLookUp}
+        onPointerCancel={handleLookUp}
+        onLostPointerCapture={handleLookUp}
+      >
+        <div className={`look-hint ${hasRotated ? 'hidden' : ''}`}>右侧滑屏旋转视角</div>
+      </div>
+
+      {/* First-Person Center Crosshair Reticle */}
+      <div className={`fp-reticle ${crosshairTarget ? 'has-target' : ''}`} aria-hidden="true">
+        <div className="reticle-ring">
+          <span className="reticle-core" />
+        </div>
+        {crosshairTarget && <div className="reticle-target-pill">{crosshairTarget}</div>}
+      </div>
+
       {/* Left Floating Touch Joystick Zone (invisible until touched, strict pointer capture) */}
       <div
         className="joystick-zone"
@@ -95,6 +179,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
         onPointerMove={handleJoyMove}
         onPointerUp={handleJoyUp}
         onPointerCancel={handleJoyUp}
+        onLostPointerCapture={handleJoyUp}
       >
         {!joyState.active && <div className="joy-hint">左手滑动移动</div>}
         {joyState.active && (
@@ -134,7 +219,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
         </div>
       )}
 
-      {/* Spacious Right Ergonomic 3-Button Arc + Bond Ultimate (0ms pointer response, zero mis-tap overlap!) */}
+      {/* Spacious Right Ergonomic Action Arc (0ms pointer response, zero mis-tap overlap!) */}
       <div className="right-action-arc">
         <button
           type="button"
@@ -144,6 +229,16 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
         >
           <span>💫</span>
           <small>{ultReady ? '共鸣!' : `${hud.player.bondCharge}%`}</small>
+        </button>
+
+        <button
+          type="button"
+          className="arc-btn jump-btn"
+          onPointerDown={tapGuard(onJump)}
+          aria-label="跳跃"
+        >
+          <span>🪽</span>
+          <small>跃</small>
         </button>
 
         <button
