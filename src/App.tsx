@@ -1,0 +1,441 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { BuildBar } from './components/BuildBar';
+import { CloudSaveModal } from './components/CloudSaveModal';
+import { DateMinigameModal } from './components/DateMinigameModal';
+import { HeroineDrawer } from './components/HeroineDrawer';
+import { RomanceModal } from './components/RomanceModal';
+import { SpellForgeModal } from './components/SpellForgeModal';
+import { VirtualControls } from './components/VirtualControls';
+import { auth, signInWithGooglePopup } from './firebase';
+import { audioEngine } from './game/audioEngine';
+import { StarlightGameEngine } from './game/engine';
+import { HEROINE_MAP, STAGE_META } from './game/heroines';
+import {
+  DateMinigameType,
+  HeroineId,
+  HudSnapshot,
+  NightTrace,
+  RomanceChapter,
+  VowChronicleRecord,
+} from './game/types';
+import { BIOME_META, RESOURCE_META } from './game/worldGen';
+import {
+  loadGameFromCloud,
+  publishVowChronicle,
+  saveGameToCloud,
+  subscribePublicVowChronicles,
+} from './services/cloudSave';
+
+type ActiveOverlay = 'none' | 'heroines' | 'spells' | 'cloud';
+
+export const App: React.FC = () => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<StarlightGameEngine | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [overlay, setOverlay] = useState<ActiveOverlay>('none');
+  const [activeChapter, setActiveChapter] = useState<{
+    heroineId: HeroineId;
+    chapter: RomanceChapter;
+  } | null>(null);
+  const [activeDate, setActiveDate] = useState<{
+    heroineId: HeroineId;
+    mode: DateMinigameType;
+  } | null>(null);
+  const [activeTrace, setActiveTrace] = useState<NightTrace | null>(null);
+  const [muted, setMuted] = useState(false);
+
+  const [user, setUser] = useState<User | null>(null);
+  const [chronicles, setChronicles] = useState<VowChronicleRecord[]>([]);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<string | null>(null);
+  const [authFallbackNeeded, setAuthFallbackNeeded] = useState(false);
+
+  useEffect(() => {
+    const engine = new StarlightGameEngine({
+      onHudUpdate: (snap) => setHud(snap),
+      onOpenChapter: (heroineId, chapter) => {
+        setOverlay('none');
+        setActiveChapter({ heroineId, chapter });
+      },
+      onOpenHotSpringDate: (heroineId) => {
+        setOverlay('none');
+        setActiveDate({ heroineId, mode: 'hotspring' });
+      },
+      onOpenTraceModal: (trace) => {
+        setActiveTrace(trace);
+      },
+    });
+    engineRef.current = engine;
+    if (canvasRef.current) {
+      engine.mount(canvasRef.current);
+    }
+    return () => {
+      engine.unmount();
+    };
+  }, []);
+
+  // Muse's 0.2x slow-mo whenever a drawer/modal opens so the luminous world stays alive!
+  useEffect(() => {
+    const slowed = overlay !== 'none' || Boolean(activeChapter) || Boolean(activeDate) || Boolean(activeTrace);
+    engineRef.current?.setSlowMo(slowed);
+  }, [overlay, activeChapter, activeDate, activeTrace]);
+
+  // Attach Firestore snapshot strictly inside onAuthStateChanged (zero unauthenticated reads!)
+  useEffect(() => {
+    let unsubChronicles: (() => void) | null = null;
+    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      unsubChronicles?.();
+      unsubChronicles = null;
+      if (!currentUser) {
+        setChronicles([]);
+        return;
+      }
+      unsubChronicles = subscribePublicVowChronicles(
+        (items) => setChronicles(items),
+        (errMsg) => setCloudStatus(`契约榜加载提示：${errMsg}`)
+      );
+    });
+    return () => {
+      unsubChronicles?.();
+      unsubAuth();
+    };
+  }, []);
+
+  const handleAuthError = (err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      msg.includes('popup-blocked') ||
+      msg.includes('popup-closed-by-user') ||
+      msg.includes('cancelled-popup-request') ||
+      msg.includes('unauthorized-domain')
+    ) {
+      setAuthFallbackNeeded(true);
+    }
+    setCloudStatus(`提示：${msg}`);
+  };
+
+  const handleSignIn = async () => {
+    setCloudBusy(true);
+    setCloudStatus(null);
+    try {
+      await signInWithGooglePopup();
+      setAuthFallbackNeeded(false);
+      setCloudStatus('✅ 登录成功！现在可以同步云端存档与星海契约榜。');
+    } catch (err) {
+      handleAuthError(err);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleSaveCloud = async () => {
+    if (!engineRef.current) return;
+    setCloudBusy(true);
+    setCloudStatus(null);
+    try {
+      const ts = await saveGameToCloud(engineRef.current.exportSaveState());
+      setCloudStatus(`✅ 云端存档成功（${new Date(ts).toLocaleTimeString()}）`);
+      engineRef.current.showToast('☁️ 进度已安全同步至云端！');
+    } catch (err) {
+      handleAuthError(err);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleLoadCloud = async () => {
+    if (!engineRef.current) return;
+    setCloudBusy(true);
+    setCloudStatus(null);
+    try {
+      const loaded = await loadGameFromCloud();
+      if (!loaded) {
+        setCloudStatus('云端还没有存档，先点击“保存当前进度到云端”吧！');
+      } else {
+        engineRef.current.importSaveState(loaded.state);
+        setCloudStatus(`✅ 已读取云端存档（第 ${loaded.dayCount} 天 · ${loaded.buildingCount} 座建筑）`);
+      }
+    } catch (err) {
+      handleAuthError(err);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handlePublishVow = async (vowMessage: string) => {
+    if (!hud) return;
+    setCloudBusy(true);
+    setCloudStatus(null);
+    try {
+      const activeDef = HEROINE_MAP[hud.activeHeroineId];
+      const activeSt = hud.heroines[hud.activeHeroineId];
+      await publishVowChronicle({
+        playerName: hud.player.name,
+        heroineId: hud.activeHeroineId,
+        heroineName: activeDef.name,
+        bondTitle: STAGE_META[activeSt.stage].label,
+        vowMessage,
+        affection: activeSt.bondPoints,
+        buildingCount: hud.buildingCount,
+      });
+      setCloudStatus(`💍 已将你与${activeDef.name}的誓约铭刻进星海契约榜！`);
+      audioEngine.playFirework(0);
+    } catch (err) {
+      handleAuthError(err);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const cycleSkyTime = () => {
+    audioEngine.unlock();
+    if (!hud || !engineRef.current) return;
+    // Toggle seamlessly between Golden Sunset -> Aurora Starry Night -> Dawn Morning!
+    if (hud.timeOfDay > 0.6 && hud.timeOfDay < 0.8) {
+      engineRef.current.setTimePreset(0.92);
+      engineRef.current.showToast('🌌 已切换至：星潮极光夜');
+    } else if (hud.timeOfDay >= 0.8 || hud.timeOfDay < 0.2) {
+      engineRef.current.setTimePreset(0.42);
+      engineRef.current.showToast('☀️ 已切换至：微光白昼');
+    } else {
+      engineRef.current.setTimePreset(0.7);
+      engineRef.current.showToast('🌅 已切换至：90秒金色日落');
+    }
+  };
+
+  const toggleMute = () => {
+    audioEngine.unlock();
+    const next = !muted;
+    setMuted(next);
+    audioEngine.setMuted(next);
+  };
+
+  const activeHeroineDef = hud ? HEROINE_MAP[hud.activeHeroineId] : null;
+  const activeHeroineState = hud ? hud.heroines[hud.activeHeroineId] : null;
+  const biomeMeta = hud ? BIOME_META[hud.player.biome] : null;
+
+  return (
+    <div className="game-root" onPointerDown={() => audioEngine.unlock()}>
+      <canvas ref={canvasRef} className="game-canvas" />
+
+      {/* Minimal Transparent Top Status Strip (Muse 390x844 Clean Mobile HUD!) */}
+      {hud && activeHeroineDef && activeHeroineState && biomeMeta && (
+        <header className="top-slim-bar">
+          <div className="top-left-cluster">
+            <div className="vital-bars">
+              <div className="bar-row">
+                <span className="lvl-pill">Lv.{hud.player.level}</span>
+                <div className="bar-track">
+                  <div
+                    className="bar-fill hp"
+                    style={{ width: `${Math.min(100, (hud.player.hp / hud.player.maxHp) * 100)}%` }}
+                  />
+                </div>
+                <div className="bar-track mp">
+                  <div
+                    className="bar-fill mp"
+                    style={{ width: `${Math.min(100, (hud.player.mp / hud.player.maxMp) * 100)}%` }}
+                  />
+                </div>
+              </div>
+              <div className="location-line">
+                <span style={{ color: biomeMeta.accent }}>{biomeMeta.name}</span>
+                <span>· D{hud.dayCount}</span>
+                <button className="sky-pill" onClick={cycleSkyTime}>
+                  {hud.timeOfDay > 0.8 || hud.timeOfDay < 0.2 ? '🌌' : hud.timeOfDay > 0.62 ? '🌅' : '☀️'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="top-right-tools">
+            <button
+              className="hud-icon-btn romance-btn"
+              style={{ borderColor: activeHeroineDef.accentColor }}
+              onClick={() => setOverlay(overlay === 'heroines' ? 'none' : 'heroines')}
+              aria-label="女主羁绊"
+            >
+              <span>💞</span>
+              {activeHeroineState.hasNewChapter && <i className="pulse-dot" />}
+            </button>
+            <button
+              className={`hud-icon-btn ${overlay === 'spells' ? 'active' : ''}`}
+              onClick={() => setOverlay(overlay === 'spells' ? 'none' : 'spells')}
+              aria-label="法术工坊"
+            >
+              ✨
+            </button>
+            <button
+              className={`hud-icon-btn ${hud.buildMode ? 'active' : ''}`}
+              onClick={() => engineRef.current?.toggleBuildMode()}
+              aria-label="自由建造"
+            >
+              🏗️
+            </button>
+            <button className="hud-icon-btn" onClick={toggleMute} aria-label="音效开关">
+              {muted ? '🔇' : '🎵'}
+            </button>
+            <button
+              className={`hud-icon-btn ${overlay === 'cloud' ? 'active' : ''}`}
+              onClick={() => setOverlay(overlay === 'cloud' ? 'none' : 'cloud')}
+              aria-label="云端存档"
+            >
+              ☁️
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Compact Resource Ribbon when Building or Collecting */}
+      {hud && (
+        <div className="resource-micro-bar">
+          {(['starwood', 'crystal', 'sakura_petal', 'ember_core', 'starlight_shard', 'star_dew'] as const).map(
+            (key) => (
+              <span key={key} className="res-chip">
+                {RESOURCE_META[key].icon}
+                {hud.inventory[key]}
+              </span>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Eclipse Colossus Boss Bar */}
+      {hud?.bossHud && (
+        <div className="boss-bar-wrap">
+          <div className="boss-title">
+            ⚔️ {hud.bossHud.name} · 阶段 {hud.bossHud.stage}
+          </div>
+          <div className="boss-track">
+            <div className="boss-fill" style={{ width: `${hud.bossHud.hpRatio * 100}%` }} />
+          </div>
+        </div>
+      )}
+
+      {/* 4-Act Starlight Vow Ceremony Cinema Banner */}
+      {hud?.ceremony?.active && (
+        <div className="ceremony-banner">
+          <div className="ceremony-act">✨ 星海誓约仪式 · 第 {hud.ceremony.act} 幕 ✨</div>
+          <p>{hud.ceremony.caption}</p>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {hud?.toast && <div className="toast-pill">{hud.toast}</div>}
+
+      {/* Build Mode In-World Bar */}
+      {hud?.buildMode && overlay === 'none' && (
+        <BuildBar
+          hud={hud}
+          onSelectBuilding={(id) => engineRef.current?.selectBuilding(id)}
+          onConfirmPlace={() => engineRef.current?.placeSelectedBuilding()}
+          onToggleSandbox={() => engineRef.current?.toggleSandboxMode()}
+          onClose={() => engineRef.current?.toggleBuildMode(false)}
+        />
+      )}
+
+      {/* Mobile Touch Floating Joystick + Arc Action Keys */}
+      {hud && overlay === 'none' && !activeChapter && !activeDate && !activeTrace && (
+        <VirtualControls
+          hud={hud}
+          onMove={(x, y) => engineRef.current?.setMoveInput(x, y)}
+          onCastStart={() => engineRef.current?.setCastingHeld(true)}
+          onCastEnd={() => engineRef.current?.setCastingHeld(false)}
+          onDash={() => engineRef.current?.triggerDash()}
+          onContextAction={() => engineRef.current?.executeContextAction()}
+          onBondUltimate={() => engineRef.current?.triggerBondUltimate()}
+          onSelectSpell={(idx) => engineRef.current?.selectSpell(idx)}
+        />
+      )}
+
+      {/* Drawers (0.2x Slow-Mo Live Background) */}
+      {hud && overlay === 'heroines' && (
+        <HeroineDrawer
+          hud={hud}
+          onSelectHeroine={(id) => engineRef.current?.setActiveHeroine(id)}
+          onToggleParty={() => engineRef.current?.togglePartyMode()}
+          onOpenStory={(id) => engineRef.current?.openNextChapterFor(id)}
+          onOpenShuraba={() => engineRef.current?.openShurabaEvent()}
+          onStartDate={(id, mode) => {
+            setOverlay('none');
+            setActiveDate({ heroineId: id, mode });
+          }}
+          onSelectPet={(id) => engineRef.current?.setSpiritPet(id)}
+          onPetSpirit={() => engineRef.current?.petSpiritCompanion()}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {hud && overlay === 'spells' && (
+        <SpellForgeModal
+          spells={hud.spells}
+          selectedIndex={hud.selectedSpellIndex}
+          activeHeroineId={hud.activeHeroineId}
+          onUpdateSpell={(idx, sp) => engineRef.current?.updateSpellSlot(idx, sp)}
+          onSelectSlot={(idx) => engineRef.current?.selectSpell(idx)}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {hud && overlay === 'cloud' && (
+        <CloudSaveModal
+          hud={hud}
+          user={user}
+          chronicles={chronicles}
+          busy={cloudBusy}
+          statusMsg={cloudStatus}
+          authFallbackNeeded={authFallbackNeeded}
+          onSignIn={handleSignIn}
+          onSignOut={() => signOut(auth)}
+          onSaveCloud={handleSaveCloud}
+          onLoadCloud={handleLoadCloud}
+          onPublishVow={handlePublishVow}
+          onUpdatePlayerName={(name) => engineRef.current?.setPlayerName(name)}
+          onClose={() => setOverlay('none')}
+        />
+      )}
+
+      {/* Interactive Romance Visual Novel Theater */}
+      {hud && activeChapter && (
+        <RomanceModal
+          heroineId={activeChapter.heroineId}
+          chapter={activeChapter.chapter}
+          playerName={hud.player.name}
+          onComplete={(hid, cid, bondDelta, jealousyDelta, unlockBuff) =>
+            engineRef.current?.applyChapterOutcome(hid, cid, bondDelta, jealousyDelta, unlockBuff)
+          }
+          onClose={() => setActiveChapter(null)}
+        />
+      )}
+
+      {/* System-Linked Romance Date Mini-Games */}
+      {activeDate && (
+        <DateMinigameModal
+          heroineId={activeDate.heroineId}
+          mode={activeDate.mode}
+          onFinish={(hid, kind, label, gain) =>
+            engineRef.current?.completeDateMinigame(hid, kind, label, gain)
+          }
+          onClose={() => setActiveDate(null)}
+        />
+      )}
+
+      {/* Yeliuli Phase 1 Shadow Feather Clue Modal */}
+      {activeTrace && (
+        <div className="modal-backdrop" onClick={() => setActiveTrace(null)}>
+          <div className="drawer-card centered-card trace-card" onClick={(e) => e.stopPropagation()}>
+            <h3>🪶 {activeTrace.title}</h3>
+            <p className="quote-box">{activeTrace.whisper}</p>
+            <p className="muted-xs">已收集星蚀残响 · 奖励 ✨ 星穹碎片 ×2</p>
+            <button className="primary-glow-btn" onClick={() => setActiveTrace(null)}>
+              收进星海记忆
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -5,6 +5,8 @@ node_modules/.cache/
 .cache/
 .turbo/
 coverage/
+docs/
+tests/
 *.map
 *.d.ts
 *.tsbuildinfo

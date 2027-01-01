@@ -1,0 +1,161 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection saves/{saveId} (ID == request.auth.uid):
+//    - ownerId: string (required, immutable, == request.auth.uid, size 1..128)
+//    - playerName: string (required, size 1..40)
+//    - level: int (required, 1..999)
+//    - xp: int (required, 0..10000000)
+//    - dayCount: int (required, 1..100000)
+//    - defeatedBosses: int (required, 0..100000)
+//    - buildingCount: int (required, 0..1000)
+//    - activeHeroineId: string (required, enum: liyue | feiyan | xiyin)
+//    - vowedHeroineIds: list<string> (required, unique subset of liyue | feiyan | xiyin, size <= 3)
+//    - serializedState: string (required, JSON snapshot, size 2..120000)
+//    - updatedAt: string (required, ISO-8601 timestamp, size 10..40)
+//
+// 2. Collection vowChronicles/{chronicleId} (auto-ID):
+//    - ownerId: string (required, immutable, == request.auth.uid, size 1..128)
+//    - playerName: string (required, size 1..40, no PII)
+//    - heroineId: string (required, enum: liyue | feiyan | xiyin)
+//    - heroineName: string (required, enum: 璃月 | 绯炎 | 汐音)
+//    - bondTitle: string (required, size 1..40)
+//    - vowMessage: string (required, size 1..160)
+//    - affection: int (required, 0..9999)
+//    - buildingCount: int (required, 0..999)
+//    - isPublic: bool (required)
+//    - createdAt: string (required, immutable, ISO-8601 timestamp, size 10..40)
+//
+// Access Matrix:
+// - saves/{saveId}:
+//     get: owner only (saveId == request.auth.uid)
+//     list: denied
+//     create: owner only (saveId == request.auth.uid && ownerId == request.auth.uid) + schema validation
+//     update: owner only (saveId == request.auth.uid && resource.data.ownerId == request.auth.uid) + immutable ownerId + schema validation
+//     delete: owner only (saveId == request.auth.uid && resource.data.ownerId == request.auth.uid)
+// - vowChronicles/{chronicleId}:
+//     get, list: authenticated users when resource.data.isPublic == true || resource.data.ownerId == request.auth.uid
+//     create: authenticated user with ownerId == request.auth.uid + schema validation
+//     update: owner only (resource.data.ownerId == request.auth.uid) + immutable ownerId & createdAt + schema validation
+//     delete: owner only (resource.data.ownerId == request.auth.uid)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isIsoTimestamp(val) {
+      return val is string
+        && val.size() >= 10
+        && val.size() <= 40
+        && val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}([.,]\\d+)?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    function isValidHeroineId(val) {
+      return val is string && val in ['liyue', 'feiyan', 'xiyin'];
+    }
+
+    function isValidHeroineName(val) {
+      return val is string && val in ['璃月', '绯炎', '汐音'];
+    }
+
+    function isValidPlayerSave(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'playerName', 'level', 'xp', 'dayCount',
+          'defeatedBosses', 'buildingCount', 'activeHeroineId',
+          'vowedHeroineIds', 'serializedState', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'playerName', 'level', 'xp', 'dayCount',
+          'defeatedBosses', 'buildingCount', 'activeHeroineId',
+          'vowedHeroineIds', 'serializedState', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40
+        && data.level is int && data.level >= 1 && data.level <= 999
+        && data.xp is int && data.xp >= 0 && data.xp <= 10000000
+        && data.dayCount is int && data.dayCount >= 1 && data.dayCount <= 100000
+        && data.defeatedBosses is int && data.defeatedBosses >= 0 && data.defeatedBosses <= 100000
+        && data.buildingCount is int && data.buildingCount >= 0 && data.buildingCount <= 1000
+        && isValidHeroineId(data.activeHeroineId)
+        && data.vowedHeroineIds is list
+        && data.vowedHeroineIds.size() <= 3
+        && data.vowedHeroineIds.toSet().size() == data.vowedHeroineIds.size()
+        && data.vowedHeroineIds.hasOnly(['liyue', 'feiyan', 'xiyin'])
+        && data.serializedState is string && data.serializedState.size() >= 2 && data.serializedState.size() <= 120000
+        && isIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidVowChronicle(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'playerName', 'heroineId', 'heroineName',
+          'bondTitle', 'vowMessage', 'affection', 'buildingCount',
+          'isPublic', 'createdAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'playerName', 'heroineId', 'heroineName',
+          'bondTitle', 'vowMessage', 'affection', 'buildingCount',
+          'isPublic', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40
+        && isValidHeroineId(data.heroineId)
+        && isValidHeroineName(data.heroineName)
+        && data.bondTitle is string && data.bondTitle.size() >= 1 && data.bondTitle.size() <= 40
+        && data.vowMessage is string && data.vowMessage.size() >= 1 && data.vowMessage.size() <= 160
+        && data.affection is int && data.affection >= 0 && data.affection <= 9999
+        && data.buildingCount is int && data.buildingCount >= 0 && data.buildingCount <= 999
+        && data.isPublic is bool
+        && isIsoTimestamp(data.createdAt);
+    }
+
+    match /saves/{saveId} {
+      allow get: if isOwner(saveId);
+      allow list: if false;
+      allow create: if isOwner(saveId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidPlayerSave(request.resource.data);
+      allow update: if isOwner(saveId)
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidPlayerSave(request.resource.data);
+      allow delete: if isOwner(saveId)
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /vowChronicles/{chronicleId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.isPublic == true || resource.data.ownerId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidVowChronicle(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidVowChronicle(request.resource.data);
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
