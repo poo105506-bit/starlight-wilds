@@ -1,0 +1,149 @@
+{
+  "entities": {
+    "PlayerSave": {
+      "title": "PlayerSave",
+      "description": "Per-player cloud save storing player progress, inventory, custom spells, placed structures, and romance affection/story state.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the save owner (must match document ID)",
+          "maxLength": 128
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Display nickname chosen by the player",
+          "maxLength": 40
+        },
+        "level": {
+          "type": "integer",
+          "description": "Player level"
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Player experience points"
+        },
+        "dayCount": {
+          "type": "integer",
+          "description": "In-game day number"
+        },
+        "defeatedBosses": {
+          "type": "integer",
+          "description": "Total world bosses defeated"
+        },
+        "buildingCount": {
+          "type": "integer",
+          "description": "Total structures built in the player sanctuary"
+        },
+        "activeHeroineId": {
+          "type": "string",
+          "description": "Currently selected primary heroine ID",
+          "maxLength": 24
+        },
+        "vowedHeroineIds": {
+          "type": "array",
+          "description": "List of heroine IDs who completed the Starlight Vow ceremony"
+        },
+        "serializedState": {
+          "type": "string",
+          "description": "Compact JSON snapshot of world buildings, inventory, spell loadouts, and heroine romance progression",
+          "maxLength": 120000
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last cloud save",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "playerName",
+        "level",
+        "xp",
+        "dayCount",
+        "defeatedBosses",
+        "buildingCount",
+        "activeHeroineId",
+        "vowedHeroineIds",
+        "serializedState",
+        "updatedAt"
+      ]
+    },
+    "VowChronicle": {
+      "title": "VowChronicle",
+      "description": "Public Starlight Vow & Sanctuary milestone shared by a player to the Hall of Starlight Vows.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the chronicle author",
+          "maxLength": 128
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Player display nickname",
+          "maxLength": 40
+        },
+        "heroineId": {
+          "type": "string",
+          "description": "Featured heroine ID (liyue, feiyan, xiyin)",
+          "maxLength": 24
+        },
+        "heroineName": {
+          "type": "string",
+          "description": "Featured heroine display name",
+          "maxLength": 24
+        },
+        "bondTitle": {
+          "type": "string",
+          "description": "Romance bond title achieved",
+          "maxLength": 40
+        },
+        "vowMessage": {
+          "type": "string",
+          "description": "Player-written vow or sanctuary postcard note",
+          "maxLength": 160
+        },
+        "affection": {
+          "type": "integer",
+          "description": "Affection score with the featured heroine"
+        },
+        "buildingCount": {
+          "type": "integer",
+          "description": "Number of luminous structures built"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether this chronicle is publicly visible in the Hall of Starlight Vows"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when chronicle was inscribed",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "playerName",
+        "heroineId",
+        "heroineName",
+        "bondTitle",
+        "vowMessage",
+        "affection",
+        "buildingCount",
+        "isPublic",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/saves/{saveId}": {
+      "schema": "PlayerSave",
+      "description": "Private per-user world & romance cloud saves keyed by auth UID"
+    },
+    "/vowChronicles/{chronicleId}": {
+      "schema": "VowChronicle",
+      "description": "Shared Hall of Starlight Vows showcasing players' romantic vows and sanctuaries"
+    }
+  }
+}
