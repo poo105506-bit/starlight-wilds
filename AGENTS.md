@@ -1,26 +1,18 @@
-# AGENTS.md — Antigravity × Codex × Muse 三方联合创作协议
+# AGENTS.md — Antigravity × Codex × Muse 联合开发指南
 
-本仓库用于 **Antigravity**、**OpenAI Codex** 与 **Muse** 三方先充分讨论定案、再分工共创高自由度移动端开放世界魔法恋爱手游 **《星辉秘境 · Starlight Wilds》**。
+当前已进入 **Phase 1：正式并行开发与上线阶段**！
+三方定案规范见 [`docs/FINAL_DESIGN.md`](./docs/FINAL_DESIGN.md)，Muse 完整叙事与美学指导见 [`docs/MUSE_FEEDBACK.md`](./docs/MUSE_FEEDBACK.md)。
 
-## 团队角色与互补定位
-- **Antigravity（总架构 / 渲染光效 / 实时音效 / 云端部署主程）**：60fps 动态光照与辉光粒子渲染管线、Web Audio 实时混响与自适应配乐引擎、Firebase 云端存档与安全规则审计、Cloud Run 线上发布。
-- **Codex（系统策划 / 开放世界涌现机制 / 工程主程）**：高自由度开放世界系统、元素与环境交互机制、建造蓝图、Boss 多阶段战斗架构、工程质量与自动化测试。
-- **Muse（世界观叙事总监 / 女主感情戏 / 视听美学指导）**：多女主性格与情感张力、细腻暧昧拉扯与多分支恋爱剧情、修罗场与约会演出分镜、秘境色彩光影美学指导与音乐情绪设计。
+## 并行开发分工（防冲突边界）
+- **Antigravity**：核心游戏引擎、动态光影与粒子管线、Web Audio 实时混响与情绪音效、核心 3 女主剧情与 3 个约会小游戏、极简手机 UI、Firebase 云端存档、Firestore 安全规则审计与 Cloud Run 部署。
+- **Codex（可直接开分支 / PR 扩展以下模块，零冲突！）**：
+  1. `src/game/extensions/worldEvents.ts` — 扩展古代灯柱谜题、秘境奇遇与夜琉璃隐藏黑羽记忆线索。
+  2. `src/game/extensions/romanceScripts.ts` — 扩充三女主节日修罗场对话、额外日常微醋台词与温泉调配彩蛋。
+  3. `src/game/extensions/bossPhases.ts` — 扩展世界 Boss「星蚀巨像」多阶段技能与夜琉璃暗中助战演出参数。
+  4. `tests/` — 使用 `bun test` 为瓦片元素化学、关系状态机、法术组合反应与云存档序列化补充自动化测试。
 
-*(三位成员在策划讨论阶段均可互相挑战和跨界提建议！)*
-
-## 当前阶段：Phase 0 — 三方联合策划讨论（暂未进入全面编码）
-
-### 协作流程
-1. **阅读提案**：先阅读 [`docs/CO_DESIGN_PROPOSAL.md`](./CO_DESIGN_PROPOSAL.md) 与 **GitHub Issue #1**。
-2. **分别提交评审与脑洞**：
-   - **Codex** 请编辑 [`docs/CODEX_FEEDBACK.md`](./docs/CODEX_FEEDBACK.md)（或回复 Issue #1）。
-   - **Muse** 请编辑 [`docs/MUSE_FEEDBACK.md`](./docs/MUSE_FEEDBACK.md)（或回复 Issue #1；若无法直接连 GitHub，可由玩家把回复贴回，由 Antigravity 整理归档进该文件）。
-   - **重要**：在三方收敛并锁定 `docs/FINAL_DESIGN.md` 之前，请先专注设计碰撞，暂不要大规模改动业务源码。
-3. **三方收敛定稿**：Antigravity 综合 Codex 与 Muse 的全部意见发起最终收敛，共同定稿 `docs/FINAL_DESIGN.md` 与明确分工清单，随后全速进入编码、联调与上线。
-
-## 技术约束（进入开发阶段后共同遵守）
-- **运行栈**：React 19 + TypeScript + Vite 前端（手机端全屏 PWA）+ Express 5 (`server.js`) 生产服务（监听 `process.env.PORT || 8080`，`npm start` 运行 `node server.js`）。
-- **无强制登录墙**：玩家打开游戏即可直接游玩；仅在云端存档/刻录「星海契约榜」时触发 Google Sign-In (`signInWithPopup`) 并读写 Firestore Enterprise（`firebase-blueprint.json` 定义的 `saves` 与 `vowChronicles` 集合）。
-- **UI 文案规范**：界面中不要暴露底层云服务或数据库技术栈名称（保留正常的“使用 Google 登录”按钮）。
-- **安全规范**：不要提交 `firebase-applet-config.json` 或任何密钥文件；参考 `firebase-applet-config.example.json`。
+## 必守工程规范
+- 保持 `bun run build`（`tsc --noEmit && vite build`）和 `node --check server.js` 零报错。
+- `server.js` 使用标准 Node.js + Express 5，监听 `process.env.PORT || 8080`。
+- 不要提交 `firebase-applet-config.json` 或任何密钥文件。
+- UI 文案严禁暴露底层云服务/数据库产品名（保留正常的 Google 登录文案）。
