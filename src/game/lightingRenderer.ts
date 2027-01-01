@@ -1,4 +1,10 @@
 import { BUILDINGS } from './buildings';
+import {
+  drawDetailedEnemy,
+  drawDetailedHeroine,
+  drawDetailedPlayer,
+  drawDetailedSpiritPet,
+} from './characterSprites';
 import { HEROINE_MAP } from './heroines';
 import { SPIRIT_PETS } from './pets';
 import {
@@ -15,6 +21,7 @@ import {
   PlayerState,
   Projectile,
   Shockwave,
+  SpellElement,
   SpiritPetState,
   TileChemistryState,
   WorldNode,
@@ -23,6 +30,7 @@ import { BIOME_META, getBiomeAt, isWaterTile, TILE_SIZE, WORLD_SIZE, WORLD_TILES
 
 export interface RenderContextState {
   player: PlayerState;
+  activeSpellElement: SpellElement;
   heroines: HeroineState[];
   activeHeroineIds: Set<string>;
   pet: SpiritPetState;
@@ -133,13 +141,13 @@ export class LightingRenderer {
       }
       drawList.push({
         y: e.y,
-        draw: () => this.drawEnemy(ctx, e, camX, camY, state.elapsed),
+        draw: () => drawDetailedEnemy(ctx, e, camX, camY, state.elapsed),
       });
     }
 
     drawList.push({
       y: state.pet.y,
-      draw: () => this.drawSpiritPet(ctx, state.pet, camX, camY, state.elapsed),
+      draw: () => drawDetailedSpiritPet(ctx, state.pet, camX, camY, state.elapsed),
     });
 
     for (const h of state.heroines) {
@@ -149,7 +157,7 @@ export class LightingRenderer {
       drawList.push({
         y: h.y,
         draw: () =>
-          this.drawHeroine(
+          drawDetailedHeroine(
             ctx,
             h,
             camX,
@@ -163,7 +171,15 @@ export class LightingRenderer {
 
     drawList.push({
       y: state.player.y,
-      draw: () => this.drawPlayer(ctx, state.player, camX, camY, state.elapsed),
+      draw: () =>
+        drawDetailedPlayer(
+          ctx,
+          state.player,
+          camX,
+          camY,
+          state.elapsed,
+          state.activeSpellElement
+        ),
     });
 
     drawList.sort((a, b) => a.y - b.y);

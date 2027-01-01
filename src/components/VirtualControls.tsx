@@ -31,11 +31,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
     knobY: number;
   }>({ active: false, originX: 0, originY: 0, knobX: 0, knobY: 0 });
   const pointerIdRef = useRef<number | null>(null);
+  const originRef = useRef({ x: 0, y: 0 });
 
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (pointerIdRef.current !== null) return;
     pointerIdRef.current = e.pointerId;
     e.currentTarget.setPointerCapture(e.pointerId);
+    originRef.current = { x: e.clientX, y: e.clientY };
     setJoyState({
       active: true,
       originX: e.clientX,
@@ -47,19 +51,26 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
 
   const handleJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pointerIdRef.current !== e.pointerId) return;
-    const dx = e.clientX - joyState.originX;
-    const dy = e.clientY - joyState.originY;
+    e.preventDefault();
+    const dx = e.clientX - originRef.current.x;
+    const dy = e.clientY - originRef.current.y;
     const maxR = 48;
     const dist = Math.hypot(dx, dy);
+    if (dist < 4) {
+      setJoyState((s) => ({ ...s, knobX: 0, knobY: 0 }));
+      onMove(0, 0);
+      return;
+    }
     const clamped = Math.min(maxR, dist);
-    const nx = dist > 0 ? (dx / dist) * clamped : 0;
-    const ny = dist > 0 ? (dy / dist) * clamped : 0;
+    const nx = (dx / dist) * clamped;
+    const ny = (dy / dist) * clamped;
     setJoyState((s) => ({ ...s, knobX: nx, knobY: ny }));
     onMove(nx / maxR, ny / maxR);
   };
 
   const handleJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
     pointerIdRef.current = null;
     setJoyState((s) => ({ ...s, active: false, knobX: 0, knobY: 0 }));
     onMove(0, 0);
@@ -69,9 +80,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
   const spellMeta = ELEMENT_META[currentSpell.element];
   const ultReady = hud.player.bondCharge >= 100 || hud.sandboxMode;
 
+  const tapGuard = (fn: () => void) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    fn();
+  };
+
   return (
     <>
-      {/* Left Floating Touch Joystick Zone (invisible until touched!) */}
+      {/* Left Floating Touch Joystick Zone (invisible until touched, strict pointer capture) */}
       <div
         className="joystick-zone"
         onPointerDown={handleJoyDown}
@@ -79,11 +96,11 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
         onPointerUp={handleJoyUp}
         onPointerCancel={handleJoyUp}
       >
-        {!joyState.active && <div className="joy-hint">拖动移动</div>}
+        {!joyState.active && <div className="joy-hint">左手滑动移动</div>}
         {joyState.active && (
           <div
             className="joy-base"
-            style={{ left: joyState.originX - 54, top: joyState.originY - 54 }}
+            style={{ left: joyState.originX - 56, top: joyState.originY - 56 }}
           >
             <div
               className="joy-knob"
@@ -93,7 +110,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
         )}
       </div>
 
-      {/* Compact Spell Quick Switcher Pills above right arc */}
+      {/* Compact Spell Quick Switcher Pills safely spaced above right arc */}
       {!hud.buildMode && (
         <div className="spell-pills-arc">
           {hud.spells.map((sp, i) => {
@@ -101,12 +118,13 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
             return (
               <button
                 key={sp.id}
+                type="button"
                 className={`spell-dot-btn ${hud.selectedSpellIndex === i ? 'active' : ''}`}
                 style={{
-                  borderColor: hud.selectedSpellIndex === i ? el.color : 'rgba(255,255,255,0.2)',
+                  borderColor: hud.selectedSpellIndex === i ? el.color : 'rgba(255,255,255,0.22)',
                   boxShadow: hud.selectedSpellIndex === i ? `0 0 14px ${el.glow}` : undefined,
                 }}
-                onClick={() => onSelectSpell(i)}
+                onPointerDown={tapGuard(() => onSelectSpell(i))}
                 aria-label={sp.name}
               >
                 {el.icon}
@@ -116,40 +134,44 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
         </div>
       )}
 
-      {/* Right Ergonomic 3-Button Arc + Bond Ultimate */}
+      {/* Spacious Right Ergonomic 3-Button Arc + Bond Ultimate (0ms pointer response, zero mis-tap overlap!) */}
       <div className="right-action-arc">
-        {/* Bond Resonance Ultimate */}
         <button
+          type="button"
           className={`arc-btn ult-btn ${ultReady ? 'ready' : ''}`}
-          onClick={onBondUltimate}
+          onPointerDown={tapGuard(onBondUltimate)}
           aria-label="双人共鸣大招"
         >
           <span>💫</span>
           <small>{ultReady ? '共鸣!' : `${hud.player.bondCharge}%`}</small>
         </button>
 
-        {/* Dash */}
-        <button className="arc-btn dash-btn" onClick={onDash} aria-label="星闪冲刺">
+        <button
+          type="button"
+          className="arc-btn dash-btn"
+          onPointerDown={tapGuard(onDash)}
+          aria-label="星闪冲刺"
+        >
           <span>⚡</span>
           <small>星闪</small>
         </button>
 
-        {/* Context-Aware Unified Interaction Button (Muse's 4-in-1 key!) */}
         <button
+          type="button"
           className="arc-btn context-btn"
           style={{
             borderColor: hud.contextAction.accent,
             boxShadow: `0 0 18px ${hud.contextAction.accent}55`,
           }}
-          onClick={onContextAction}
+          onPointerDown={tapGuard(onContextAction)}
           aria-label={hud.contextAction.label}
         >
           <span>{hud.contextAction.icon}</span>
           <small>{hud.contextAction.label}</small>
         </button>
 
-        {/* Primary Cast / Place Button */}
         <button
+          type="button"
           className="arc-btn primary-cast-btn"
           style={{
             borderColor: hud.buildMode ? '#fde68a' : spellMeta.color,
@@ -157,9 +179,13 @@ export const VirtualControls: React.FC<VirtualControlsProps> = ({
           }}
           onPointerDown={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             onCastStart();
           }}
-          onPointerUp={onCastEnd}
+          onPointerUp={(e) => {
+            e.preventDefault();
+            onCastEnd();
+          }}
           onPointerLeave={onCastEnd}
           onPointerCancel={onCastEnd}
           aria-label={hud.buildMode ? '放置建筑' : '施放法术'}

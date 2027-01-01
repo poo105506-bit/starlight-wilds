@@ -45,12 +45,36 @@ export const App: React.FC = () => {
   } | null>(null);
   const [activeTrace, setActiveTrace] = useState<NightTrace | null>(null);
   const [muted, setMuted] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [user, setUser] = useState<User | null>(null);
   const [chronicles, setChronicles] = useState<VowChronicleRecord[]>([]);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<string | null>(null);
   const [authFallbackNeeded, setAuthFallbackNeeded] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    audioEngine.unlock();
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else {
+        engineRef.current?.showToast('提示：在 Safari 点底部分享 →「添加到主屏幕」即可全屏沉浸游玩！');
+      }
+    } catch {
+      engineRef.current?.showToast('提示：可将本页添加到手机主屏幕，获得无地址栏全屏体验！');
+    }
+    setMenuOpen(false);
+  };
 
   useEffect(() => {
     const engine = new StarlightGameEngine({
@@ -218,13 +242,19 @@ export const App: React.FC = () => {
   const biomeMeta = hud ? BIOME_META[hud.player.biome] : null;
 
   return (
-    <div className="game-root" onPointerDown={() => audioEngine.unlock()}>
+    <div
+      className="game-root"
+      onPointerDown={() => {
+        audioEngine.unlock();
+        if (menuOpen) setMenuOpen(false);
+      }}
+    >
       <canvas ref={canvasRef} className="game-canvas" />
 
-      {/* Minimal Transparent Top Status Strip (Muse 390x844 Clean Mobile HUD!) */}
+      {/* Minimal Anti-Mis-Tap Top Status Strip */}
       {hud && activeHeroineDef && activeHeroineState && biomeMeta && (
         <header className="top-slim-bar">
-          <div className="top-left-cluster">
+          <div className="top-left-cluster non-interactive">
             <div className="vital-bars">
               <div className="bar-row">
                 <span className="lvl-pill">Lv.{hud.player.level}</span>
@@ -244,53 +274,109 @@ export const App: React.FC = () => {
               <div className="location-line">
                 <span style={{ color: biomeMeta.accent }}>{biomeMeta.name}</span>
                 <span>· D{hud.dayCount}</span>
-                <button className="sky-pill" onClick={cycleSkyTime}>
-                  {hud.timeOfDay > 0.8 || hud.timeOfDay < 0.2 ? '🌌' : hud.timeOfDay > 0.62 ? '🌅' : '☀️'}
-                </button>
+                <span>{hud.timeOfDay > 0.8 || hud.timeOfDay < 0.2 ? '🌌' : hud.timeOfDay > 0.62 ? '🌅' : '☀️'}</span>
               </div>
             </div>
           </div>
 
           <div className="top-right-tools">
             <button
+              type="button"
               className="hud-icon-btn romance-btn"
               style={{ borderColor: activeHeroineDef.accentColor }}
-              onClick={() => setOverlay(overlay === 'heroines' ? 'none' : 'heroines')}
+              onClick={() => {
+                setMenuOpen(false);
+                setOverlay(overlay === 'heroines' ? 'none' : 'heroines');
+              }}
               aria-label="女主羁绊"
             >
               <span>💞</span>
               {activeHeroineState.hasNewChapter && <i className="pulse-dot" />}
             </button>
             <button
+              type="button"
               className={`hud-icon-btn ${overlay === 'spells' ? 'active' : ''}`}
-              onClick={() => setOverlay(overlay === 'spells' ? 'none' : 'spells')}
+              onClick={() => {
+                setMenuOpen(false);
+                setOverlay(overlay === 'spells' ? 'none' : 'spells');
+              }}
               aria-label="法术工坊"
             >
               ✨
             </button>
             <button
+              type="button"
               className={`hud-icon-btn ${hud.buildMode ? 'active' : ''}`}
-              onClick={() => engineRef.current?.toggleBuildMode()}
+              onClick={() => {
+                setMenuOpen(false);
+                engineRef.current?.toggleBuildMode();
+              }}
               aria-label="自由建造"
             >
               🏗️
             </button>
-            <button className="hud-icon-btn" onClick={toggleMute} aria-label="音效开关">
-              {muted ? '🔇' : '🎵'}
-            </button>
             <button
-              className={`hud-icon-btn ${overlay === 'cloud' ? 'active' : ''}`}
-              onClick={() => setOverlay(overlay === 'cloud' ? 'none' : 'cloud')}
-              aria-label="云端存档"
+              type="button"
+              className={`hud-icon-btn ${menuOpen ? 'active' : ''}`}
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="更多功能"
             >
-              ☁️
+              ☰
             </button>
           </div>
+
+          {menuOpen && (
+            <div className="menu-popover" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="popover-item" onClick={toggleFullscreen}>
+                {isFullscreen ? '🗗 退出全屏' : '⛶ 全屏沉浸游玩'}
+              </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => {
+                  toggleMute();
+                  setMenuOpen(false);
+                }}
+              >
+                {muted ? '🔇 开启音乐与音效' : '🎵 静音开关'}
+              </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => {
+                  cycleSkyTime();
+                  setMenuOpen(false);
+                }}
+              >
+                🌌 切换日落 / 极光 / 白昼
+              </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => {
+                  engineRef.current?.toggleSandboxMode();
+                  setMenuOpen(false);
+                }}
+              >
+                {hud.sandboxMode ? '✨ 沙盒无限模式：开' : '🌿 开启自由创造沙盒'}
+              </button>
+              <button
+                type="button"
+                className="popover-item accent"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setOverlay('cloud');
+                }}
+              >
+                ☁️ 云端存档 & 星海契约榜
+              </button>
+            </div>
+          )}
         </header>
       )}
 
-      {/* Compact Resource Ribbon when Building or Collecting */}
-      {hud && (
+      {/* Compact Resource Ribbon shown cleanly only during Build Mode */}
+      {hud && hud.buildMode && (
         <div className="resource-micro-bar">
           {(['starwood', 'crystal', 'sakura_petal', 'ember_core', 'starlight_shard', 'star_dew'] as const).map(
             (key) => (

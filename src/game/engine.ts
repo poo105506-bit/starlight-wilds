@@ -1961,6 +1961,7 @@ export class StarlightGameEngine {
 
     this.renderer.render(this.ctx, width, height, {
       player: this.player,
+      activeSpellElement: this.spells[this.selectedSpellIndex].element,
       heroines: this.heroines,
       activeHeroineIds: this.getActiveCompanionIds(),
       pet: this.pet,

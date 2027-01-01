@@ -14,61 +14,120 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   user-select: none;
 }
 
 html,
 body,
 #root {
+  position: fixed;
+  inset: 0;
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg-deep);
   color: var(--text-main);
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Roboto, sans-serif;
   touch-action: none;
 }
 
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 input,
 textarea {
+  -webkit-user-select: text;
   user-select: text;
+  touch-action: auto;
 }
 
 .game-root {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
 }
 
 .game-canvas {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
-/* Slim Minimal Top Bar (Muse 390x844 spec) */
+/* Slim Minimal Top Bar (Anti-Mis-Tap Mobile HUD) */
 .top-slim-bar {
   position: fixed;
-  top: max(8px, env(safe-area-inset-top));
-  left: 10px;
-  right: 10px;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
   pointer-events: none;
-  z-index: 20;
+  z-index: 22;
 }
 
-.top-left-cluster,
+.top-left-cluster {
+  display: flex;
+  align-items: center;
+}
+
+.top-left-cluster.non-interactive {
+  pointer-events: none;
+}
+
 .top-right-tools {
   pointer-events: auto;
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+
+.menu-popover {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+  min-width: 184px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-glow);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  z-index: 30;
+}
+
+.popover-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.popover-item.accent {
+  border-color: rgba(244, 114, 182, 0.55);
+  background: rgba(244, 114, 182, 0.16);
 }
 
 .vital-bars {
@@ -77,7 +136,7 @@ textarea {
   border: 1px solid var(--border-glow);
   border-radius: 14px;
   padding: 6px 10px;
-  min-width: 158px;
+  min-width: 148px;
 }
 
 .bar-row {
@@ -101,7 +160,7 @@ textarea {
 }
 
 .bar-track.mp {
-  max-width: 48px;
+  max-width: 44px;
 }
 
 .bar-fill.hp {
@@ -125,25 +184,16 @@ textarea {
   color: var(--text-muted);
 }
 
-.sky-pill {
-  background: rgba(255, 255, 255, 0.1);
-  border: none;
-  border-radius: 99px;
-  padding: 1px 6px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
 .hud-icon-btn {
   position: relative;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
   border: 1px solid var(--border-glow);
   background: var(--glass);
   backdrop-filter: blur(12px);
   color: #fff;
-  font-size: 17px;
+  font-size: 18px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -178,11 +228,11 @@ textarea {
 
 .resource-micro-bar {
   position: fixed;
-  top: calc(max(8px, env(safe-area-inset-top)) + 52px);
-  left: 10px;
+  top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+  left: 12px;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
   max-width: 245px;
   pointer-events: none;
   z-index: 15;
@@ -190,18 +240,18 @@ textarea {
 
 .res-chip {
   font-size: 11px;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 99px;
-  background: rgba(10, 14, 34, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(10, 14, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .boss-bar-wrap {
   position: fixed;
-  top: calc(max(8px, env(safe-area-inset-top)) + 84px);
+  top: calc(max(12px, env(safe-area-inset-top)) + 60px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(320px, 84vw);
+  width: min(310px, 82vw);
   background: var(--glass);
   border: 1px solid rgba(255, 77, 141, 0.48);
   border-radius: 12px;
@@ -262,11 +312,11 @@ textarea {
 
 .toast-pill {
   position: fixed;
-  top: calc(max(8px, env(safe-area-inset-top)) + 56px);
+  top: calc(max(12px, env(safe-area-inset-top)) + 60px);
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(360px, 88vw);
-  padding: 7px 14px;
+  max-width: min(350px, 86vw);
+  padding: 8px 14px;
   border-radius: 99px;
   background: rgba(16, 22, 54, 0.92);
   border: 1px solid rgba(249, 168, 212, 0.55);
@@ -282,28 +332,28 @@ textarea {
   position: fixed;
   left: 0;
   bottom: 0;
-  width: 48vw;
-  height: 44dvh;
+  width: 46vw;
+  height: 42dvh;
   z-index: 16;
   touch-action: none;
 }
 
 .joy-hint {
   position: absolute;
-  left: 24px;
-  bottom: max(26px, env(safe-area-inset-bottom));
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(28px, env(safe-area-inset-bottom));
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.35);
-  border: 1px dashed rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.38);
+  border: 1px dashed rgba(255, 255, 255, 0.24);
   border-radius: 99px;
-  padding: 6px 12px;
+  padding: 7px 14px;
   pointer-events: none;
 }
 
 .joy-base {
   position: fixed;
-  width: 108px;
-  height: 108px;
+  width: 112px;
+  height: 112px;
   border-radius: 50%;
   background: rgba(125, 211, 252, 0.14);
   border: 2px solid rgba(125, 211, 252, 0.5);
@@ -313,30 +363,30 @@ textarea {
 }
 
 .joy-knob {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   background: radial-gradient(circle, #ffffff, #67e8f9);
   box-shadow: 0 0 18px rgba(103, 232, 249, 0.7);
 }
 
-/* Ergonomic Right Action Arc */
+/* Spacious Anti-Mis-Tap Right Action Arc */
 .spell-pills-arc {
   position: fixed;
-  right: 16px;
-  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 158px);
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 194px);
   display: flex;
-  gap: 8px;
+  gap: 10px;
   z-index: 20;
 }
 
 .spell-dot-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: var(--glass);
   border: 1.5px solid rgba(255, 255, 255, 0.22);
-  font-size: 17px;
+  font-size: 18px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -344,10 +394,10 @@ textarea {
 
 .right-action-arc {
   position: fixed;
-  right: 14px;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  width: 178px;
-  height: 150px;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  width: 208px;
+  height: 184px;
   z-index: 20;
   pointer-events: none;
 }
@@ -356,7 +406,7 @@ textarea {
   position: absolute;
   pointer-events: auto;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.32);
+  border: 2px solid rgba(255, 255, 255, 0.34);
   background: var(--glass);
   backdrop-filter: blur(10px);
   color: #fff;
@@ -365,7 +415,8 @@ textarea {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.1s ease;
+  touch-action: none;
+  transition: transform 0.08s ease;
 }
 
 .arc-btn:active {
@@ -374,44 +425,44 @@ textarea {
 
 .arc-btn small {
   font-size: 10px;
-  margin-top: 1px;
+  margin-top: 2px;
   white-space: nowrap;
 }
 
 .primary-cast-btn {
   right: 4px;
   bottom: 4px;
-  width: 78px;
-  height: 78px;
-  background: radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.38), rgba(15, 23, 56, 0.9));
+  width: 82px;
+  height: 82px;
+  background: radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.38), rgba(15, 23, 56, 0.92));
 }
 
 .cast-icon {
-  font-size: 26px;
+  font-size: 28px;
   line-height: 1;
 }
 
 .context-btn {
-  left: 6px;
-  bottom: 12px;
+  left: 4px;
+  bottom: 14px;
   width: 68px;
   height: 68px;
-  font-size: 20px;
+  font-size: 21px;
 }
 
 .dash-btn {
-  left: 34px;
-  top: 4px;
-  width: 54px;
-  height: 54px;
+  left: 40px;
+  top: 8px;
+  width: 56px;
+  height: 56px;
   font-size: 18px;
 }
 
 .ult-btn {
-  right: 10px;
+  right: 12px;
   top: 0;
-  width: 56px;
-  height: 56px;
+  width: 58px;
+  height: 58px;
   font-size: 18px;
 }
 
@@ -426,7 +477,7 @@ textarea {
   position: fixed;
   left: 10px;
   right: 10px;
-  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 156px);
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 206px);
   z-index: 24;
   display: flex;
   flex-direction: column;
@@ -468,6 +519,8 @@ textarea {
   gap: 6px;
   overflow-x: auto;
   padding-bottom: 2px;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .build-item {
@@ -515,6 +568,8 @@ textarea {
   width: min(560px, 100%);
   max-height: 76dvh;
   overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   background: var(--glass-strong);
   border-top: 1px solid var(--border-glow);
   border-radius: 22px 22px 0 0;
@@ -534,6 +589,8 @@ textarea {
   width: min(460px, 95vw);
   max-height: 86dvh;
   overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   background: var(--glass-strong);
   border: 1px solid var(--border-glow);
   border-radius: 22px;
