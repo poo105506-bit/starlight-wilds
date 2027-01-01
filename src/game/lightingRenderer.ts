@@ -26,7 +26,7 @@ import {
   TileChemistryState,
   WorldNode,
 } from './types';
-import { BIOME_META, getBiomeAt, isWaterTile, TILE_SIZE, WORLD_SIZE, WORLD_TILES } from './worldGen';
+import { BIOME_META, getBiomeAt, isWaterTile, terrainNoise, TILE_SIZE, WORLD_SIZE, WORLD_TILES } from './worldGen';
 
 export interface RenderContextState {
   player: PlayerState;
@@ -61,12 +61,19 @@ export interface RenderContextState {
 export class LightingRenderer {
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
+  private bloomCanvas: HTMLCanvasElement;
+  private bloomCtx: CanvasRenderingContext2D;
 
   constructor() {
     this.lightCanvas = document.createElement('canvas');
     const ctx = this.lightCanvas.getContext('2d');
     if (!ctx) throw new Error('Failed to create offscreen lightmap canvas');
     this.lightCtx = ctx;
+
+    this.bloomCanvas = document.createElement('canvas');
+    const bloomCtx = this.bloomCanvas.getContext('2d');
+    if (!bloomCtx) throw new Error('Failed to create bloom canvas');
+    this.bloomCtx = bloomCtx;
   }
 
   public render(
@@ -83,6 +90,7 @@ export class LightingRenderer {
 
     // 1. Biome Terrain + Codex Tile Chemistry (Ice Bridges, Steam Screens, Conductive Circuits, Burning Grass, Bloom Paths)
     this.drawTerrainAndChemistry(ctx, width, height, camX, camY, state);
+    this.drawBiomeAtmosphere(ctx, width, height, camX, camY, state);
 
     // 2. Build Mode Hologram Ghost Preview
     if (state.buildMode) {
@@ -186,7 +194,7 @@ export class LightingRenderer {
     for (const item of drawList) item.draw();
 
     // 4. Additive Bloom Pass (Projectiles, Lightning, Shockwaves, Luminous Particles)
-    this.drawAdditiveEffects(ctx, camX, camY, state);
+    this.drawAdditiveEffects(ctx, width, height, camX, camY, state);
 
     // 5. Dual-Pass Offscreen Dynamic Darkness + Personality Light Cutouts & Colored Halos
     this.drawDynamicLightmap(ctx, width, height, camX, camY, state);
@@ -252,6 +260,7 @@ export class LightingRenderer {
         const chem = state.tileEffects.get(key);
         const water = isWaterTile(tx, ty);
 
+        const tileNoise = terrainNoise(tx, ty);
         if (water) {
           const shimmer = 0.5 + 0.5 * Math.sin(state.elapsed * 2.4 + tx * 0.7 + ty * 0.5);
           if (chem && chem.kind === 'frozen') {
@@ -267,18 +276,38 @@ export class LightingRenderer {
             ctx.lineTo(sx + 34, sy + 28);
             ctx.stroke();
           } else {
-            ctx.fillStyle = biome === 'sakura' ? '#2c2052' : '#0f3052';
+            const waterBase = biome === 'sakura' ? '#2c2052' : biome === 'crystal' ? '#123f5b' : '#0d304d';
+            const waterDeep = biome === 'sakura' ? '#17152f' : '#082239';
+            const waterGrad = ctx.createLinearGradient(sx, sy, sx, sy + TILE_SIZE);
+            waterGrad.addColorStop(0, waterBase);
+            waterGrad.addColorStop(1, waterDeep);
+            ctx.fillStyle = waterGrad;
             ctx.fillRect(sx, sy, TILE_SIZE + 1, TILE_SIZE + 1);
             ctx.fillStyle =
               biome === 'sakura'
-                ? `rgba(255, 166, 220, ${0.16 + shimmer * 0.14})`
-                : `rgba(103, 232, 249, ${0.15 + shimmer * 0.15})`;
-            ctx.fillRect(sx + 6, sy + 14 + shimmer * 4, TILE_SIZE - 12, 3);
+                ? `rgba(255, 166, 220, ${0.12 + shimmer * 0.16})`
+                : `rgba(103, 232, 249, ${0.11 + shimmer * 0.15})`;
+            ctx.fillRect(sx + 4 + tileNoise * 6, sy + 12 + shimmer * 5, TILE_SIZE - 16, 2);
+            ctx.fillRect(sx + 14, sy + 30 - shimmer * 4, TILE_SIZE - 25, 1.2);
+
+            const shore = [
+              !isWaterTile(tx, ty - 1),
+              !isWaterTile(tx + 1, ty),
+              !isWaterTile(tx, ty + 1),
+              !isWaterTile(tx - 1, ty),
+            ];
+            ctx.strokeStyle = biome === 'sakura' ? 'rgba(255, 190, 225, 0.3)' : 'rgba(148, 235, 255, 0.26)';
+            ctx.lineWidth = 1.2;
+            if (shore[0]) { ctx.beginPath(); ctx.moveTo(sx + 4, sy + 2); ctx.lineTo(sx + TILE_SIZE - 4, sy + 2); ctx.stroke(); }
+            if (shore[1]) { ctx.beginPath(); ctx.moveTo(sx + TILE_SIZE - 2, sy + 4); ctx.lineTo(sx + TILE_SIZE - 2, sy + TILE_SIZE - 4); ctx.stroke(); }
+            if (shore[2]) { ctx.beginPath(); ctx.moveTo(sx + 4, sy + TILE_SIZE - 2); ctx.lineTo(sx + TILE_SIZE - 4, sy + TILE_SIZE - 2); ctx.stroke(); }
+            if (shore[3]) { ctx.beginPath(); ctx.moveTo(sx + 2, sy + 4); ctx.lineTo(sx + 2, sy + TILE_SIZE - 4); ctx.stroke(); }
           }
         } else {
           const meta = BIOME_META[biome];
-          ctx.fillStyle = (tx + ty) % 2 === 0 ? meta.groundA : meta.groundB;
+          ctx.fillStyle = tileNoise < 0.32 ? meta.groundA : tileNoise > 0.69 ? meta.groundC : meta.groundB;
           ctx.fillRect(sx, sy, TILE_SIZE + 1, TILE_SIZE + 1);
+          this.drawTerrainDetails(ctx, sx, sy, tx, ty, biome, tileNoise, state.elapsed);
 
           // Breathing moss glow (lights up dramatically when holding hands!)
           const hash = ((tx * 73856093) ^ (ty * 19349663)) & 15;
@@ -328,6 +357,203 @@ export class LightingRenderer {
         }
       }
     }
+  }
+
+  private drawBiomeAtmosphere(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    camX: number,
+    camY: number,
+    state: RenderContextState,
+  ): void {
+    const biome = getBiomeAt(state.player.x, state.player.y);
+    const meta = BIOME_META[biome];
+    const night = state.timeOfDay > 0.78 || state.timeOfDay < 0.2;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const haze = ctx.createLinearGradient(0, 0, 0, height);
+    haze.addColorStop(0, night ? 'rgba(45, 54, 112, 0.17)' : 'rgba(255, 205, 170, 0.08)');
+    haze.addColorStop(0.48, 'rgba(0, 0, 0, 0)');
+    haze.addColorStop(1, `${meta.ambientGlow.replace('0.16', '0.08').replace('0.18', '0.08').replace('0.2', '0.08')}`);
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, width, height);
+
+    // Slow depth bands make the world feel humid and spatial instead of flat.
+    ctx.globalAlpha = 0.18;
+    for (let i = 0; i < 3; i++) {
+      const bandY = height * (0.2 + i * 0.24) + Math.sin(state.elapsed * 0.16 + i * 2.2) * 18;
+      const band = ctx.createLinearGradient(0, bandY - 28, width, bandY + 28);
+      band.addColorStop(0, 'rgba(255,255,255,0)');
+      band.addColorStop(0.5, meta.ambientGlow);
+      band.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = band;
+      ctx.fillRect(0, bandY - 30, width, 60);
+    }
+
+    const motifColor = biome === 'glade'
+      ? '#fef3a6'
+      : biome === 'sakura'
+        ? '#ffc2e1'
+        : biome === 'crystal'
+          ? '#a5f3fc'
+          : '#ffad66';
+    ctx.globalAlpha = night ? 0.58 : 0.32;
+    for (let i = 0; i < 24; i++) {
+      const seed = terrainNoise(i * 17 + 3, i * 7 + 11);
+      const drift = state.elapsed * (biome === 'sakura' ? 9 : biome === 'ember' ? 4 : 2.4);
+      const x = ((seed * (width + 120) + drift * (0.35 + seed)) % (width + 120)) - 60;
+      const y = ((terrainNoise(i * 13 + 5, i * 23 + 1) * height) + Math.sin(state.elapsed * 0.7 + i) * 12) % height;
+      const size = 1.2 + seed * 2.6;
+      ctx.fillStyle = motifColor;
+      if (biome === 'sakura') {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(state.elapsed * 0.7 + i);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * 1.8, size * 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (biome === 'crystal') {
+        ctx.beginPath();
+        ctx.moveTo(x, y - size * 2);
+        ctx.lineTo(x + size, y);
+        ctx.lineTo(x, y + size * 2);
+        ctx.lineTo(x - size, y);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawSoftBloom(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    camX: number,
+    camY: number,
+    state: RenderContextState,
+  ): void {
+    const scale = 0.5;
+    const bw = Math.max(64, Math.ceil(width * scale));
+    const bh = Math.max(64, Math.ceil(height * scale));
+    if (this.bloomCanvas.width !== bw || this.bloomCanvas.height !== bh) {
+      this.bloomCanvas.width = bw;
+      this.bloomCanvas.height = bh;
+    }
+
+    const bctx = this.bloomCtx;
+    bctx.save();
+    bctx.clearRect(0, 0, bw, bh);
+    bctx.globalCompositeOperation = 'lighter';
+    const addGlow = (x: number, y: number, radius: number, color: string, alpha: number) => {
+      const sx = (x - camX) * scale;
+      const sy = (y - camY) * scale;
+      if (sx < -radius || sx > bw + radius || sy < -radius || sy > bh + radius) return;
+      const gradient = bctx.createRadialGradient(sx, sy, 0, sx, sy, radius * scale);
+      gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
+      gradient.addColorStop(0.3, color);
+      gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      bctx.fillStyle = gradient;
+      bctx.beginPath();
+      bctx.arc(sx, sy, radius * scale, 0, Math.PI * 2);
+      bctx.fill();
+    };
+
+    for (const projectile of state.projectiles) {
+      addGlow(projectile.x, projectile.y, projectile.radius * 5.5, projectile.glowColor, 0.34);
+    }
+    for (const arc of state.lightningArcs) {
+      const midpoint = arc.points[Math.floor(arc.points.length / 2)];
+      if (midpoint) addGlow(midpoint.x, midpoint.y, 46, arc.glowColor, 0.26);
+    }
+    const bloomParticleCount = Math.min(48, state.particles.length);
+    for (let i = 0; i < bloomParticleCount; i++) {
+      const particle = state.particles[i];
+      if (particle.kind === 'smoke' || particle.kind === 'heart' || particle.kind === 'petal') continue;
+      addGlow(particle.x, particle.y, particle.size * 4.2, particle.color, 0.18 * particle.alpha);
+    }
+    bctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.42;
+    ctx.drawImage(this.bloomCanvas, 0, 0, width, height);
+    ctx.restore();
+  }
+
+  private drawTerrainDetails(
+    ctx: CanvasRenderingContext2D,
+    sx: number,
+    sy: number,
+    tx: number,
+    ty: number,
+    biome: keyof typeof BIOME_META,
+    variation: number,
+    elapsed: number,
+  ): void {
+    const drift = Math.sin(elapsed * 0.35 + tx * 0.8 + ty * 0.4) * 1.4;
+    ctx.save();
+    ctx.globalAlpha = 0.28 + variation * 0.22;
+    ctx.lineWidth = 1.2;
+
+    if (biome === 'glade') {
+      ctx.strokeStyle = variation > 0.5 ? '#4aa889' : '#2e6c68';
+      for (let i = 0; i < 3; i++) {
+        const x = sx + 8 + ((variation * 31 + i * 11) % 32);
+        const y = sy + 38 - i * 5;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + drift, y - 8, x + 3 + drift, y - 13);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#6ee7b7';
+      ctx.beginPath();
+      ctx.arc(sx + 12 + variation * 26, sy + 12 + variation * 18, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (biome === 'sakura') {
+      ctx.fillStyle = variation > 0.5 ? '#f9a8d4' : '#9d5b9e';
+      for (let i = 0; i < 3; i++) {
+        const x = sx + 7 + ((variation * 29 + i * 13) % 34);
+        const y = sy + 9 + ((variation * 19 + i * 7) % 28);
+        ctx.beginPath();
+        ctx.ellipse(x + drift, y, 3.2, 1.5, 0.4 + i * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (biome === 'crystal') {
+      ctx.strokeStyle = variation > 0.52 ? '#6ee7ff' : '#667eea';
+      ctx.beginPath();
+      ctx.moveTo(sx + 10, sy + 39);
+      ctx.lineTo(sx + 13 + variation * 5, sy + 28);
+      ctx.lineTo(sx + 17, sy + 39);
+      ctx.moveTo(sx + 31, sy + 16);
+      ctx.lineTo(sx + 34 + variation * 4, sy + 10);
+      ctx.lineTo(sx + 37, sy + 16);
+      ctx.stroke();
+      ctx.fillStyle = '#d8b4fe';
+      ctx.fillRect(sx + 23, sy + 29, 2, 2);
+    } else {
+      ctx.strokeStyle = variation > 0.5 ? '#a34832' : '#6f2930';
+      ctx.beginPath();
+      ctx.moveTo(sx + 7, sy + 13 + variation * 10);
+      ctx.lineTo(sx + 21, sy + 20);
+      ctx.lineTo(sx + 16, sy + 34);
+      ctx.moveTo(sx + 35, sy + 7);
+      ctx.lineTo(sx + 29, sy + 18);
+      ctx.stroke();
+      ctx.fillStyle = '#fb923c';
+      ctx.globalAlpha *= 0.7;
+      ctx.beginPath();
+      ctx.arc(sx + 8 + variation * 28, sy + 8 + variation * 24, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawAncientPillar(
@@ -1020,10 +1246,13 @@ export class LightingRenderer {
 
   private drawAdditiveEffects(
     ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
     camX: number,
     camY: number,
     state: RenderContextState
   ): void {
+    this.drawSoftBloom(ctx, width, height, camX, camY, state);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
@@ -1136,11 +1365,10 @@ export class LightingRenderer {
     state: RenderContextState
   ): void {
     // Color-graded day / golden-hour sunset / deep blue-violet starry night (never muddy pure black!)
-    const dayAngle = (state.timeOfDay - 0.42) * Math.PI * 2;
-    const sunHeight = Math.cos(dayAngle);
-    const darkness = state.ceremonyActive
-      ? 0.72
-      : Math.max(0.1, Math.min(0.73, (1 - sunHeight) * 0.37));
+    const isNight = state.timeOfDay > 0.8 || state.timeOfDay < 0.18;
+    const isGoldenSunsetTime = state.timeOfDay > 0.58 && state.timeOfDay < 0.78;
+    // Keep the golden-hour view readable while preserving a deeper blue night.
+    const darkness = state.ceremonyActive ? 0.68 : isNight ? 0.61 : isGoldenSunsetTime ? 0.3 : 0.16;
 
     const scale = 0.35;
     const lw = Math.max(64, Math.ceil(width * scale));

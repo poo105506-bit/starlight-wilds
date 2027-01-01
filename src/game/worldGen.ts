@@ -9,7 +9,8 @@ import {
 } from './types';
 
 export const TILE_SIZE = 48;
-export const WORLD_TILES = 96;
+// A larger playable space gives each biome a readable approach and a real sense of distance.
+export const WORLD_TILES = 128;
 export const WORLD_SIZE = WORLD_TILES * TILE_SIZE;
 export const SPAWN_X = Math.floor(WORLD_TILES * 0.44) * TILE_SIZE;
 export const SPAWN_Y = Math.floor(WORLD_TILES * 0.46) * TILE_SIZE;
@@ -21,6 +22,7 @@ export const BIOME_META: Record<
     subtitle: string;
     groundA: string;
     groundB: string;
+    groundC: string;
     accent: string;
     ambientGlow: string;
     boundHeroine: string;
@@ -31,6 +33,7 @@ export const BIOME_META: Record<
     subtitle: '翡翠苔藓与萤火流光 · 璃月祈愿圣域',
     groundA: '#0f252e',
     groundB: '#14303a',
+    groundC: '#1b3e42',
     accent: '#52f2c8',
     ambientGlow: 'rgba(130, 248, 206, 0.16)',
     boundHeroine: '璃月',
@@ -40,6 +43,7 @@ export const BIOME_META: Record<
     subtitle: '落樱雾气与灯笼橙暖 · 绯炎淬炼秘境',
     groundA: '#261832',
     groundB: '#311e40',
+    groundC: '#43234b',
     accent: '#ff96ce',
     ambientGlow: 'rgba(255, 150, 206, 0.18)',
     boundHeroine: '绯炎',
@@ -49,6 +53,7 @@ export const BIOME_META: Record<
     subtitle: '紫晶青碧与彩虹折射 · 汐音调配实验室',
     groundA: '#131a3a',
     groundB: '#1b244e',
+    groundC: '#243b63',
     accent: '#6ee7ff',
     ambientGlow: 'rgba(110, 231, 255, 0.18)',
     boundHeroine: '汐音',
@@ -58,6 +63,7 @@ export const BIOME_META: Record<
     subtitle: '墨黑熔金与星蚀裂隙 · 夜琉璃暗影痕迹',
     groundA: '#1f121e',
     groundB: '#2b1624',
+    groundC: '#43202a',
     accent: '#ff9248',
     ambientGlow: 'rgba(255, 146, 72, 0.2)',
     boundHeroine: '夜琉璃（影子）',
@@ -81,40 +87,71 @@ function hash2D(x: number, y: number): number {
   return n - Math.floor(n);
 }
 
-export function getBiomeAt(x: number, y: number): BiomeId {
-  const nx = x / WORLD_SIZE;
-  const ny = y / WORLD_SIZE;
-  const warpX = Math.sin(ny * 7.2) * 0.05;
-  const warpY = Math.cos(nx * 7.2) * 0.05;
-  const bx = nx + warpX;
-  const by = ny + warpY;
+export interface BiomeRegionCenter {
+  biome: BiomeId;
+  x: number;
+  y: number;
+  radius: number;
+}
 
-  if (Math.hypot(x - SPAWN_X, y - SPAWN_Y) < 620) return 'glade';
-  if (bx >= 0.5 && by < 0.5) return 'sakura';
-  if (bx < 0.5 && by >= 0.52) return 'crystal';
-  if (bx >= 0.5 && by >= 0.52) return 'ember';
-  return 'glade';
+const BIOME_REGIONS: readonly BiomeRegionCenter[] = [
+  { biome: 'glade', x: 0.43, y: 0.46, radius: 0.34 },
+  { biome: 'sakura', x: 0.76, y: 0.24, radius: 0.31 },
+  { biome: 'crystal', x: 0.23, y: 0.73, radius: 0.32 },
+  { biome: 'ember', x: 0.77, y: 0.77, radius: 0.31 },
+];
+
+export function terrainNoise(tx: number, ty: number): number {
+  return hash2D(tx * 1.37 + 11, ty * 1.91 + 7);
+}
+
+export function getBiomeAt(x: number, y: number): BiomeId {
+  const nx = Math.max(0, Math.min(1, x / WORLD_SIZE));
+  const ny = Math.max(0, Math.min(1, y / WORLD_SIZE));
+  const warpX = Math.sin(ny * 9.1 + 0.8) * 0.035 + Math.sin(ny * 21.0) * 0.012;
+  const warpY = Math.cos(nx * 8.2 - 0.4) * 0.035 + Math.sin(nx * 18.0) * 0.012;
+  const px = nx + warpX;
+  const py = ny + warpY;
+
+  if (Math.hypot(x - SPAWN_X, y - SPAWN_Y) < 720) return 'glade';
+
+  let best = BIOME_REGIONS[0];
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const region of BIOME_REGIONS) {
+    const dx = (px - region.x) / region.radius;
+    const dy = (py - region.y) / region.radius;
+    const localNoise = (terrainNoise(Math.floor(nx * 32), Math.floor(ny * 32)) - 0.5) * 0.06;
+    const score = dx * dx + dy * dy + localNoise;
+    if (score < bestScore) {
+      best = region;
+      bestScore = score;
+    }
+  }
+  return best.biome;
 }
 
 export function isWaterTile(tx: number, ty: number): boolean {
   const wx = (tx + 0.5) * TILE_SIZE;
   const wy = (ty + 0.5) * TILE_SIZE;
 
-  // Scenic frost-bridgeable stream just south-east of starter sanctuary so players can test Ice Bridge in 10 seconds!
-  const streamX = SPAWN_X + 275;
-  if (Math.abs(wx - streamX) < 58 && Math.abs(wy - SPAWN_Y) < 260) {
+  // A winding stream connects the sanctuary to the eastern valley. The noise on its banks
+  // prevents the shoreline from looking like a rectangle while keeping collision stable.
+  const streamCenterX = SPAWN_X + 245 + Math.sin((wy - SPAWN_Y) / 250) * 82;
+  const streamWidth = 43 + terrainNoise(tx, ty) * 18;
+  if (wy > SPAWN_Y - 430 && wy < SPAWN_Y + 1_520 && Math.abs(wx - streamCenterX) < streamWidth) {
     return true;
   }
 
-  // Sakura Hot Spring Lake
-  const springX = WORLD_SIZE * 0.72;
-  const springY = WORLD_SIZE * 0.28;
-  if (Math.hypot(wx - springX, wy - springY) < 160) return true;
+  // The spring and mirror lake use elliptical basins with a lightly irregular shore.
+  const springX = WORLD_SIZE * 0.74;
+  const springY = WORLD_SIZE * 0.24;
+  const springDist = ((wx - springX) / 235) ** 2 + ((wy - springY) / 145) ** 2;
+  if (springDist < 1 + (terrainNoise(tx, ty) - 0.5) * 0.12) return true;
 
-  // Moonlit Mirror Lake
-  const lakeX = WORLD_SIZE * 0.24;
-  const lakeY = WORLD_SIZE * 0.25;
-  if (Math.hypot(wx - lakeX, wy - lakeY) < 155) return true;
+  const lakeX = WORLD_SIZE * 0.22;
+  const lakeY = WORLD_SIZE * 0.26;
+  const lakeDist = ((wx - lakeX) / 250) ** 2 + ((wy - lakeY) / 178) ** 2;
+  if (lakeDist < 1 + (terrainNoise(tx + 13, ty - 5) - 0.5) * 0.1) return true;
 
   return false;
 }
